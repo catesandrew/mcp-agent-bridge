@@ -1,3 +1,10 @@
+plans/**/*.md
+artifacts/**/*.md
+drafts/**/*.md
+research/**/*.md
+reviews/**/*.md
+handoff/**/*.md
+runbooks/**/*.md
 plans/*.md
 artifacts/*.md
 drafts/*.md
