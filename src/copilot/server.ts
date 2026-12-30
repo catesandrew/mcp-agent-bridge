@@ -24,6 +24,7 @@ import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
 import { readCopilotOutput, withReviewLog, type ReviewLog } from "../shared/review-log.js";
+import { namingModel, reviewModel } from "../shared/review-model.js";
 import { SANDBOX_ARGS, withIsolatedHome } from "./review-sandbox.js";
 import {
   resolveReviewCwd,
@@ -79,10 +80,11 @@ async function runCopilot(
   prompt: string,
   sandbox?: { cwd: string; env: NodeJS.ProcessEnv },
   log?: ReviewLog,
+  override?: string,
 ): Promise<CopilotResult> {
   return new Promise<CopilotResult>((resolve, reject) => {
     const args = ["-p", prompt, "--output-format", "json"];
-    const model = process.env["COPILOT_REVIEW_MODEL"];
+    const model = override ?? process.env["COPILOT_REVIEW_MODEL"];
     if (model) args.push("--model", model);
     if (log) log.requestedModel = model ?? null;
     if (sandbox) args.push(...SANDBOX_ARGS);
@@ -149,9 +151,10 @@ async function runConfined(
   prompt: string,
   cwd: string | undefined,
   log: ReviewLog,
+  model?: string,
 ): Promise<CopilotResult> {
   const run = (dir: string) =>
-    withIsolatedHome(dir, (env) => runCopilot(prompt, { cwd: dir, env }, log));
+    withIsolatedHome(dir, (env) => runCopilot(prompt, { cwd: dir, env }, log, model));
   if (cwd === undefined) return withTempDir("copilot-review-", run);
   return run(
     await resolveReviewCwd(cwd, ["COPILOT_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]),
@@ -269,16 +272,19 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
           .describe(
             "Directory holding the code under review. Copilot gets read-only access to it.",
           ),
+        model: reviewModel,
       },
     },
-    async ({ content, context, cwd }) => {
+    async ({ content, context, cwd, model }) => {
       const reviewPrompt = `You are a code reviewer. Review the following and respond with ONLY valid JSON matching this exact schema (no markdown fencing, no extra text):
 {"verdict": "APPROVED" or "NEEDS_REVISION", "issues": [{"severity": "critical" or "major" or "minor", "description": "...", "recommendation": "..."}], "suggestions": ["..."]}
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await withReviewLog("copilot", "review", (log) =>
-        runConfined(reviewPrompt, cwd, log),
+      const result = await namingModel(model, () =>
+        withReviewLog("copilot", "review", (log) =>
+          runConfined(reviewPrompt, cwd, log, model),
+        ),
       );
 
       try {

@@ -35,6 +35,8 @@ function output(bridge: string): string {
     const use = (id: string, path: string) => ({ type: "tool_use", id, name: "Read", input: { file_path: path } });
     return JSON.stringify([
       { type: "assistant", message: { model: "claude-x", content: [use("1", good), use("2", bad)] } },
+      // Claude Code reports its own error replies under this placeholder name.
+      { type: "assistant", message: { model: "<synthetic>", content: [] } },
       { type: "user", message: { content: [
         { type: "tool_result", tool_use_id: "1", content: "FILE-CONTENT-MARKER" },
         { type: "tool_result", tool_use_id: "2", is_error: true, content: "denied" },
