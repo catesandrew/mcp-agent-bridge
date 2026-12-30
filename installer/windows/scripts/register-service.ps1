@@ -263,7 +263,7 @@ if ($NativeHttp) {
     # node.exe instead of fetching mcp-proxy over the network at service-start.
     $shortMcpProxyEntry = Get-ShortPath -Path $McpProxyEntry
     $shortTargetExe = Get-ShortPath -Path $TargetExe
-    Invoke-Nssm @("set", $ServiceName, "AppParameters", $shortMcpProxyEntry, "--host", "127.0.0.1", "--port", "$Port", "--server", "stream", "--streamEndpoint", "/mcp", "--", $shortTargetExe)
+    Invoke-Nssm @("set", $ServiceName, "AppParameters", $shortMcpProxyEntry, "--host", "127.0.0.1", "--port", "$Port", "--server", "stream", "--streamEndpoint", "/mcp", "--requestTimeout", "900000", "--", $shortTargetExe)
 }
 
 # Trim a trailing backslash before handing this to NSSM: Product.wxs passes

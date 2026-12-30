@@ -76,7 +76,7 @@ describe("Claude MCP Server", () => {
     expect(toolNames).toContain("review_pr_gh");
     expect(toolNames).toContain("open_pr_ado");
     expect(toolNames).toContain("review_pr_ado");
-    expect(tools).toHaveLength(28);
+    expect(tools).toHaveLength(29);
   });
 
   describe("review tool", () => {

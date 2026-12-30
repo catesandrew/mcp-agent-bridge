@@ -26,6 +26,8 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import { confinedArgs, withCodexSession } from "./confinement.js";
+import { resolveReviewCwd, runnerTimeoutMs } from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 /** Parsed output from a `codex exec` invocation. */
@@ -68,14 +70,18 @@ async function loadAgentInstructions(): Promise<string | null> {
   return cachedAgentInstructions;
 }
 
-async function runCodex(prompt: string): Promise<CodexResult> {
+async function runCodex(
+  prompt: string,
+  confined?: { cwd: string; env: NodeJS.ProcessEnv; args: string[] },
+): Promise<CodexResult> {
   return new Promise<CodexResult>((resolve, reject) => {
-    const args = ["exec", "--skip-git-repo-check"];
+    const args = confined ? [...confined.args] : ["exec", "--skip-git-repo-check"];
     const model = process.env["CODEX_REVIEW_MODEL"];
     if (model) args.push("--model", model);
 
     const proc = spawn("codex", args, {
       stdio: ["pipe", "pipe", "pipe"],
+      ...(confined && { cwd: confined.cwd, env: confined.env }),
     });
 
     proc.stdin.write(prompt);
@@ -85,7 +91,16 @@ async function runCodex(prompt: string): Promise<CodexResult> {
     let stderr = "";
     let settled = false;
 
+    const timeoutMs = runnerTimeoutMs("CODEX_REVIEW_TIMEOUT_MS");
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      proc.kill("SIGTERM");
+      reject(new Error(`codex timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
     proc.on("error", (err: Error) => {
+      clearTimeout(timer);
       if (!settled) {
         settled = true;
         reject(new Error(`Failed to spawn codex: ${err.message}`));
@@ -101,6 +116,7 @@ async function runCodex(prompt: string): Promise<CodexResult> {
     });
 
     proc.on("close", (code: number | null) => {
+      clearTimeout(timer);
       if (settled) return;
       settled = true;
 
@@ -112,6 +128,24 @@ async function runCodex(prompt: string): Promise<CodexResult> {
       resolve({ text: stdout.trim() });
     });
   });
+}
+
+/**
+ * Run a confined prompt that may read `cwd`, or nothing when the caller gives
+ * none.
+ */
+async function runConfined(prompt: string, cwd: string | undefined): Promise<CodexResult> {
+  const readDir =
+    cwd === undefined
+      ? undefined
+      : await resolveReviewCwd(cwd, ["CODEX_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]);
+  const located =
+    readDir === undefined
+      ? prompt
+      : `The code is in ${readDir}. Your working directory is empty, so use absolute paths under that directory.\n\n${prompt}`;
+  return withCodexSession(readDir, ({ workDir, env }) =>
+    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }),
+  );
 }
 
 /**
@@ -222,17 +256,20 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
           .string()
           .optional()
           .describe("Additional context about what is being reviewed"),
+        cwd: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Directory holding the code under review. Codex can only read it."),
       },
     },
-    async ({ content, context }) => {
-      const agentInstructions = await loadAgentInstructions();
-
-      const reviewPrompt = `${agentInstructions ? agentInstructions + "\n\n" : ""}Review the following and respond with ONLY valid JSON matching this exact schema (no markdown fencing, no extra text):
+    async ({ content, context, cwd }) => {
+      const reviewPrompt = `Review the following and respond with ONLY valid JSON matching this exact schema (no markdown fencing, no extra text):
 {"verdict": "APPROVED" or "NEEDS_REVISION", "issues": [{"severity": "critical" or "major" or "minor", "description": "...", "recommendation": "..."}], "suggestions": ["..."]}
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await runCodex(reviewPrompt);
+      const result = await runConfined(reviewPrompt, cwd);
 
       try {
         const parsed: unknown = JSON.parse(result.text);
@@ -252,6 +289,29 @@ ${context ? `Context: ${context}\n\n` : ""}${content}`;
         // Codex doesn't support schema-constrained output, so raw text is expected
       }
 
+      return {
+        content: [{ type: "text" as const, text: result.text }],
+      };
+    },
+  );
+
+  server.registerTool(
+    "ask",
+    {
+      title: "Ask Codex",
+      description:
+        "Ask Codex a freeform question. It can only read cwd, with no writes or network. Returns text.",
+      inputSchema: {
+        question: z.string().max(500_000).describe("The question to ask"),
+        cwd: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Directory Codex may read. Read-only."),
+      },
+    },
+    async ({ question, cwd }) => {
+      const result = await runConfined(question, cwd);
       return {
         content: [{ type: "text" as const, text: result.text }],
       };

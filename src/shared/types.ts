@@ -68,6 +68,11 @@ export interface ClaudeRunnerOptions {
    */
   cwd?: string;
   /**
+   * Treat the content as untrusted: read-only inside `cwd`, or an empty
+   * directory without one. Overrides `allowedTools` and `sessionId`.
+   */
+  confined?: boolean;
+  /**
    * Explicit tool allowlist passed to `--allowedTools`.
    * When omitted, defaults to read-only tools (`Read`, `Grep`, `Glob`, `LS`).
    * @defaultValue `process.env.CLAUDE_REVIEW_ALLOWED_TOOLS` (comma-separated)

@@ -23,9 +23,21 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import { resolveReviewCwd } from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ReviewResult, FailureAnalysisResult } from "../shared/types.js";
 import { PORTS, FAILURE_ANALYSIS_JSON_SCHEMA } from "../shared/types.js";
+
+/** Options for a confined call, with `cwd` checked against the allowed roots. */
+async function confinedOptions(cwd: string | undefined) {
+  return {
+    confined: true,
+    cwd:
+      cwd === undefined
+        ? undefined
+        : await resolveReviewCwd(cwd, ["CLAUDE_ALLOWED_CWD_ROOTS"]),
+  };
+}
 
 /**
  * Create the Claude MCP bridge server with `review`, `ask`, and `code_review` tools.
@@ -69,16 +81,15 @@ export function createClaudeServer(): McpServer {
           .describe("Additional context about what is being reviewed"),
         cwd: z
           .string()
+          .min(1)
           .optional()
-          .describe("Working directory for the Claude session to read files from"),
+          .describe("Directory holding the code under review. Claude can only read it."),
       },
     },
     async ({ content, context, cwd }) => {
       const prompt = context ? `Context: ${context}\n\n${content}` : content;
 
-      const review: ReviewResult = await runClaudeReview(prompt, {
-        cwd: validateCwd(cwd ?? undefined),
-      });
+      const review: ReviewResult = await runClaudeReview(prompt, await confinedOptions(cwd));
 
       return {
         content: [
@@ -98,14 +109,13 @@ export function createClaudeServer(): McpServer {
         question: z.string().max(500_000).describe("The question to ask"),
         cwd: z
           .string()
+          .min(1)
           .optional()
-          .describe("Working directory for the Claude session"),
+          .describe("Directory Claude may read. Read-only."),
       },
     },
     async ({ question, cwd }) => {
-      const result = await runClaude(question, {
-        cwd: validateCwd(cwd ?? undefined),
-      });
+      const result = await runClaude(question, await confinedOptions(cwd));
 
       return {
         content: [{ type: "text" as const, text: result.result }],

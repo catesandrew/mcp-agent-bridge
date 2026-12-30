@@ -85,11 +85,11 @@ describe("Copilot review with cwd", () => {
     expect(spawned().options.cwd).toBe(clone);
   });
 
-  it("exposes only view and glob, and grants nothing", async () => {
+  it("exposes only view, and grants nothing", async () => {
     await review(clone);
     const { args } = spawned();
     const start = args.indexOf("--available-tools");
-    expect(args.slice(start + 1, start + 4)).toEqual(["view", "glob", "--disable-builtin-mcps"]);
+    expect(args.slice(start + 1, start + 3)).toEqual(["view", "--disable-builtin-mcps"]);
     expect(args).toContain("--no-custom-instructions");
     expect(args).toContain("--disallow-temp-dir");
     expect(args.filter((a) => /^--(allow|add-dir|yolo|trust|assisted)/.test(a))).toEqual([]);
@@ -182,11 +182,4 @@ describe("Copilot review with cwd", () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it("leaves calls without cwd unchanged", async () => {
-    await review();
-    const { args, options } = spawned();
-    expect(args).not.toContain("--available-tools");
-    expect(options.cwd).toBeUndefined();
-    expect(options.env).toBeUndefined();
-  });
 });

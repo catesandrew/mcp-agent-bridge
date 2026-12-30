@@ -15,7 +15,7 @@ All MCP Agent Bridge servers are configured through environment variables. No co
 | `CLAUDE_REVIEW_CWD` | *(unset)* | Working directory for the Claude subprocess |
 | `CLAUDE_REVIEW_ALLOWED_TOOLS` | `Read,Grep,Glob,LS` | Comma-separated tool allowlist |
 | `CLAUDE_REVIEW_PERMISSION_MODE` | `dontAsk` | Permission handling mode |
-| `CLAUDE_REVIEW_TIMEOUT_MS` | `300000` | Process timeout in milliseconds (5 min) |
+| `CLAUDE_REVIEW_TIMEOUT_MS` | `900000` | Process timeout in milliseconds (5 min) |
 | `CLAUDE_ALLOWED_CWD_ROOTS` | `$PWD` | Colon-separated list of allowed working directories |
 | `CLAUDE_MCP_HTTP_PORT` | `8940` | HTTP proxy port |
 | `CLAUDE_MCP_STREAM_ENDPOINT` | `/mcp` | Streamable HTTP endpoint path |
@@ -27,6 +27,8 @@ All MCP Agent Bridge servers are configured through environment variables. No co
 | `CODEX_REVIEW_MODEL` | *(unset)* | Model override for Codex |
 | `CODEX_REVIEW_AGENT_PATH` | `~/.codex/agents/code-reviewer.toml` | Path to agent TOML config |
 | `CODEX_MCP_HTTP_PORT` | `8941` | HTTP proxy port |
+| `CODEX_ALLOWED_CWD_ROOTS` | `CLAUDE_ALLOWED_CWD_ROOTS`, else the server's cwd | Roots that `review` and `ask` may read through `cwd` |
+| `CODEX_REVIEW_TIMEOUT_MS` | `900000` | Time before a Codex child is killed |
 | `CODEX_MCP_STREAM_ENDPOINT` | `/mcp` | Streamable HTTP endpoint path |
 
 ## Copilot {#copilot}
@@ -34,7 +36,8 @@ All MCP Agent Bridge servers are configured through environment variables. No co
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `COPILOT_REVIEW_MODEL` | *(unset)* | Model override for Copilot |
-| `COPILOT_ALLOWED_CWD_ROOTS` | `CLAUDE_ALLOWED_CWD_ROOTS`, else the server's cwd | Roots the `review` tool may read through `cwd` |
+| `COPILOT_ALLOWED_CWD_ROOTS` | `CLAUDE_ALLOWED_CWD_ROOTS`, else the server's cwd | Roots that `review` and `ask` may read through `cwd` |
+| `COPILOT_REVIEW_TIMEOUT_MS` | `900000` | Time before a Copilot child is killed |
 | `COPILOT_MCP_HTTP_PORT` | `8945` | HTTP proxy port |
 | `COPILOT_MCP_STREAM_ENDPOINT` | `/mcp` | Streamable HTTP endpoint path |
 

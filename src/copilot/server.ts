@@ -23,11 +23,12 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import { SANDBOX_ARGS, withIsolatedHome } from "./review-sandbox.js";
 import {
-  SANDBOX_ARGS,
   resolveReviewCwd,
-  withIsolatedHome,
-} from "./review-sandbox.js";
+  runnerTimeoutMs,
+  withTempDir,
+} from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 /** Parsed response from a `copilot -p` invocation. */
@@ -91,7 +92,16 @@ async function runCopilot(
     let stdout = "";
     let settled = false;
 
+    const timeoutMs = runnerTimeoutMs("COPILOT_REVIEW_TIMEOUT_MS");
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      proc.kill("SIGTERM");
+      reject(new Error(`copilot timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
     proc.on("error", (err: Error) => {
+      clearTimeout(timer);
       if (!settled) {
         settled = true;
         reject(new Error(`Failed to spawn copilot: ${err.message}`));
@@ -103,6 +113,7 @@ async function runCopilot(
     });
 
     proc.on("close", (code: number | null) => {
+      clearTimeout(timer);
       if (settled) return;
       settled = true;
 
@@ -120,6 +131,19 @@ async function runCopilot(
       resolve({ text, exitCode: code ?? 0 });
     });
   });
+}
+
+/**
+ * Run a prompt with read-only access to `cwd`, or to an empty throwaway
+ * directory when the caller gives none.
+ */
+async function runConfined(prompt: string, cwd: string | undefined): Promise<CopilotResult> {
+  const run = (dir: string) =>
+    withIsolatedHome(dir, (env) => runCopilot(prompt, { cwd: dir, env }));
+  if (cwd === undefined) return withTempDir("copilot-review-", run);
+  return run(
+    await resolveReviewCwd(cwd, ["COPILOT_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]),
+  );
 }
 
 /**
@@ -146,10 +170,15 @@ export function createCopilotServer(): McpServer {
         "Ask GitHub Copilot a freeform question. Returns text.",
       inputSchema: {
         question: z.string().max(500_000).describe("The question to ask"),
+        cwd: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Directory Copilot may read. Read-only."),
       },
     },
-    async ({ question }) => {
-      const result = await runCopilot(question);
+    async ({ question, cwd }) => {
+      const result = await runConfined(question, cwd);
       return {
         content: [{ type: "text" as const, text: result.text }],
       };
@@ -236,15 +265,7 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      let result: CopilotResult;
-      if (cwd !== undefined) {
-        const reviewCwd = await resolveReviewCwd(cwd);
-        result = await withIsolatedHome(reviewCwd, (env) =>
-          runCopilot(reviewPrompt, { cwd: reviewCwd, env }),
-        );
-      } else {
-        result = await runCopilot(reviewPrompt);
-      }
+      const result = await runConfined(reviewPrompt, cwd);
 
       try {
         const parsed: unknown = JSON.parse(result.text);

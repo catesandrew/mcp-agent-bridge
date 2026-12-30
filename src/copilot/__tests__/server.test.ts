@@ -127,7 +127,7 @@ describe("Copilot MCP Server", () => {
     });
 
     it("calls copilot -p and returns text response", async () => {
-      vi.mocked(spawn).mockReturnValue(
+      vi.mocked(spawn).mockImplementation(() =>
         createMockProcess(buildCopilotJsonl("Hello from Copilot!")),
       );
 
@@ -138,7 +138,7 @@ describe("Copilot MCP Server", () => {
 
       expect(spawn).toHaveBeenCalledWith(
         "copilot",
-        ["-p", "say hello", "--output-format", "json"],
+        expect.arrayContaining(["-p", "say hello", "--output-format", "json", "--available-tools"]),
         expect.objectContaining({ stdio: ["pipe", "pipe", "pipe"] }),
       );
 
