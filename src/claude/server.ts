@@ -24,6 +24,7 @@ import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
 import { resolveReviewCwd } from "../shared/confinement.js";
+import { withReviewLog } from "../shared/review-log.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ReviewResult, FailureAnalysisResult } from "../shared/types.js";
 import { PORTS, FAILURE_ANALYSIS_JSON_SCHEMA } from "../shared/types.js";
@@ -89,7 +90,9 @@ export function createClaudeServer(): McpServer {
     async ({ content, context, cwd }) => {
       const prompt = context ? `Context: ${context}\n\n${content}` : content;
 
-      const review: ReviewResult = await runClaudeReview(prompt, await confinedOptions(cwd));
+      const review: ReviewResult = await withReviewLog("claude", "review", async (log) =>
+        runClaudeReview(prompt, { ...(await confinedOptions(cwd)), log }),
+      );
 
       return {
         content: [
@@ -115,7 +118,9 @@ export function createClaudeServer(): McpServer {
       },
     },
     async ({ question, cwd }) => {
-      const result = await runClaude(question, await confinedOptions(cwd));
+      const result = await withReviewLog("claude", "ask", async (log) =>
+        runClaude(question, { ...(await confinedOptions(cwd)), log }),
+      );
 
       return {
         content: [{ type: "text" as const, text: result.result }],

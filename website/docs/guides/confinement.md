@@ -14,6 +14,21 @@ None of them loads hooks, settings, instruction files or MCP servers from the cl
 
 A Codex call that times out can leave a command the model started still running, inside the sandbox.
 
+## Review log
+
+Each `review` and `ask` call writes one `review-log {json}` line to stderr. It holds no file contents, prompts, responses, commands, error messages or tokens.
+
+| Field | Claude | Codex | Copilot |
+| --- | --- | --- | --- |
+| `models` (that answered) | yes | not exposed | yes |
+| `requestedModel` | yes | yes | yes |
+| `files` read | yes (`Read`) | not exposed | yes (`view`) |
+| `filesNamedInCommands` | - | clone files named in shell commands | - |
+| `tokens` | input, cached, output | input, cached, output | output only |
+| `premiumRequests` | not exposed | not exposed | yes |
+
+`tool`, `provider`, `time`, `durationMs` and `outcome` (`ok`, `error`, `timeout`) are always present. After a timeout the CLI may have reported little or nothing, so fields stay `null`. A `null` `requestedModel` means the CLI's default.
+
 ## Not confined
 
 `code_review`, `codex`, `codex_reply`, `implement`, `analyze_failure`, `quick_analysis`, `agent_chat`, `open_pr_*` and `review_pr_*` run with your normal CLI configuration.

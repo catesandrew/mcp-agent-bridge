@@ -26,6 +26,12 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import {
+  jsonLines,
+  readCodexOutput,
+  withReviewLog,
+  type ReviewLog,
+} from "../shared/review-log.js";
 import { confinedArgs, withCodexSession } from "./confinement.js";
 import { resolveReviewCwd, runnerTimeoutMs } from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -70,14 +76,30 @@ async function loadAgentInstructions(): Promise<string | null> {
   return cachedAgentInstructions;
 }
 
+/** The last message and any error text from `codex exec --json` output. */
+function parseCodexEvents(stdout: string): { text: string; error: string } {
+  let text = "";
+  let error = "";
+  for (const event of jsonLines(stdout)) {
+    const item = event["item"] as { type?: string; text?: string } | undefined;
+    if (item?.type === "agent_message" && item.text) text = item.text;
+    if (event["type"] === "error" || event["type"] === "turn.failed") error = JSON.stringify(event);
+  }
+  return { text: text.trim(), error };
+}
+
 async function runCodex(
   prompt: string,
   confined?: { cwd: string; env: NodeJS.ProcessEnv; args: string[] },
+  log?: ReviewLog,
+  readDir?: string,
 ): Promise<CodexResult> {
   return new Promise<CodexResult>((resolve, reject) => {
     const args = confined ? [...confined.args] : ["exec", "--skip-git-repo-check"];
     const model = process.env["CODEX_REVIEW_MODEL"];
     if (model) args.push("--model", model);
+    if (confined) args.push("--json");
+    if (log) log.requestedModel = model ?? null;
 
     const proc = spawn("codex", args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -96,6 +118,10 @@ async function runCodex(
       if (settled) return;
       settled = true;
       proc.kill("SIGTERM");
+      if (log) {
+        log.outcome = "timeout";
+        readCodexOutput(log, stdout, readDir);
+      }
       reject(new Error(`codex timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
@@ -119,13 +145,21 @@ async function runCodex(
       clearTimeout(timer);
       if (settled) return;
       settled = true;
+      if (log) readCodexOutput(log, stdout, readDir);
+      const events = confined ? parseCodexEvents(stdout) : null;
 
       if (code !== 0) {
-        reject(new Error(`codex exited with code ${code ?? "null"}: ${stderr.slice(-500)}`));
+        const detail = (events?.error || stderr).slice(-500);
+        reject(new Error(`codex exited with code ${code ?? "null"}: ${detail}`));
         return;
       }
 
-      resolve({ text: stdout.trim() });
+      if (events && !events.text) {
+        reject(new Error("No assistant response found in codex output"));
+        return;
+      }
+
+      resolve({ text: events ? events.text : stdout.trim() });
     });
   });
 }
@@ -134,7 +168,11 @@ async function runCodex(
  * Run a confined prompt that may read `cwd`, or nothing when the caller gives
  * none.
  */
-async function runConfined(prompt: string, cwd: string | undefined): Promise<CodexResult> {
+async function runConfined(
+  prompt: string,
+  cwd: string | undefined,
+  log: ReviewLog,
+): Promise<CodexResult> {
   const readDir =
     cwd === undefined
       ? undefined
@@ -144,7 +182,7 @@ async function runConfined(prompt: string, cwd: string | undefined): Promise<Cod
       ? prompt
       : `The code is in ${readDir}. Your working directory is empty, so use absolute paths under that directory.\n\n${prompt}`;
   return withCodexSession(readDir, ({ workDir, env }) =>
-    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }),
+    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }, log, readDir),
   );
 }
 
@@ -269,7 +307,9 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await runConfined(reviewPrompt, cwd);
+      const result = await withReviewLog("codex", "review", (log) =>
+        runConfined(reviewPrompt, cwd, log),
+      );
 
       try {
         const parsed: unknown = JSON.parse(result.text);
@@ -311,7 +351,7 @@ ${context ? `Context: ${context}\n\n` : ""}${content}`;
       },
     },
     async ({ question, cwd }) => {
-      const result = await runConfined(question, cwd);
+      const result = await withReviewLog("codex", "ask", (log) => runConfined(question, cwd, log));
       return {
         content: [{ type: "text" as const, text: result.text }],
       };
