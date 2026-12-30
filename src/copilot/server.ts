@@ -23,6 +23,7 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import { readCopilotOutput, withReviewLog, type ReviewLog } from "../shared/review-log.js";
 import { SANDBOX_ARGS, withIsolatedHome } from "./review-sandbox.js";
 import {
   resolveReviewCwd,
@@ -77,11 +78,13 @@ function parseCopilotOutput(stdout: string): string {
 async function runCopilot(
   prompt: string,
   sandbox?: { cwd: string; env: NodeJS.ProcessEnv },
+  log?: ReviewLog,
 ): Promise<CopilotResult> {
   return new Promise<CopilotResult>((resolve, reject) => {
     const args = ["-p", prompt, "--output-format", "json"];
     const model = process.env["COPILOT_REVIEW_MODEL"];
     if (model) args.push("--model", model);
+    if (log) log.requestedModel = model ?? null;
     if (sandbox) args.push(...SANDBOX_ARGS);
 
     const proc = spawn("copilot", args, {
@@ -97,6 +100,10 @@ async function runCopilot(
       if (settled) return;
       settled = true;
       proc.kill("SIGTERM");
+      if (log) {
+        log.outcome = "timeout";
+        readCopilotOutput(log, stdout, sandbox?.cwd);
+      }
       reject(new Error(`copilot timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
@@ -116,6 +123,7 @@ async function runCopilot(
       clearTimeout(timer);
       if (settled) return;
       settled = true;
+      if (log) readCopilotOutput(log, stdout, sandbox?.cwd);
 
       if (code !== 0) {
         reject(new Error(`copilot exited with code ${code ?? "null"}`));
@@ -137,9 +145,13 @@ async function runCopilot(
  * Run a prompt with read-only access to `cwd`, or to an empty throwaway
  * directory when the caller gives none.
  */
-async function runConfined(prompt: string, cwd: string | undefined): Promise<CopilotResult> {
+async function runConfined(
+  prompt: string,
+  cwd: string | undefined,
+  log: ReviewLog,
+): Promise<CopilotResult> {
   const run = (dir: string) =>
-    withIsolatedHome(dir, (env) => runCopilot(prompt, { cwd: dir, env }));
+    withIsolatedHome(dir, (env) => runCopilot(prompt, { cwd: dir, env }, log));
   if (cwd === undefined) return withTempDir("copilot-review-", run);
   return run(
     await resolveReviewCwd(cwd, ["COPILOT_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]),
@@ -178,7 +190,7 @@ export function createCopilotServer(): McpServer {
       },
     },
     async ({ question, cwd }) => {
-      const result = await runConfined(question, cwd);
+      const result = await withReviewLog("copilot", "ask", (log) => runConfined(question, cwd, log));
       return {
         content: [{ type: "text" as const, text: result.text }],
       };
@@ -265,7 +277,9 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await runConfined(reviewPrompt, cwd);
+      const result = await withReviewLog("copilot", "review", (log) =>
+        runConfined(reviewPrompt, cwd, log),
+      );
 
       try {
         const parsed: unknown = JSON.parse(result.text);

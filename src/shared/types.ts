@@ -1,3 +1,5 @@
+import type { ReviewLog } from "./review-log.js";
+
 /**
  * Outcome of a structured code review -- either approved or requiring changes.
  */
@@ -72,6 +74,8 @@ export interface ClaudeRunnerOptions {
    * directory without one. Overrides `allowedTools` and `sessionId`.
    */
   confined?: boolean;
+  /** Filled with what the CLI reports about the call. */
+  log?: ReviewLog;
   /**
    * Explicit tool allowlist passed to `--allowedTools`.
    * When omitted, defaults to read-only tools (`Read`, `Grep`, `Glob`, `LS`).

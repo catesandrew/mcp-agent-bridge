@@ -18,7 +18,7 @@ const { confinedArgs } = await import("../../codex/confinement.js");
 const review = { verdict: "APPROVED", issues: [], suggestions: [] };
 const replies: Record<string, string> = {
   claude: JSON.stringify({ type: "result", result: "ok", session_id: "s", structured_output: review }),
-  codex: JSON.stringify(review),
+  codex: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(review) } }),
   copilot: JSON.stringify({ type: "assistant.message", data: { content: "ok" } }),
 };
 const servers: Record<string, () => McpServer> = {

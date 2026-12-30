@@ -8,6 +8,7 @@ import type {
 } from "../shared/types.js";
 import { CHAT_JSON_SCHEMA, REVIEW_JSON_SCHEMA, QUICK_ANALYSIS_JSON_SCHEMA } from "../shared/types.js";
 import type { QuickAnalysisResult } from "../shared/types.js";
+import { readClaudeOutput } from "../shared/review-log.js";
 import { runnerTimeoutMs, safePath, withTempDir } from "../shared/confinement.js";
 
 const DEFAULT_ALLOWED_TOOLS = ["Read", "Grep", "Glob", "LS"];
@@ -256,9 +257,11 @@ export async function runClaude(
     };
 
     const timeoutMs = runnerTimeoutMs("CLAUDE_REVIEW_TIMEOUT_MS");
+    if (context.log) context.log.requestedModel = context.model ?? null;
     const timer = setTimeout(() => {
       settle(() => {
         proc.kill("SIGTERM");
+        if (context.log) context.log.outcome = "timeout";
         reject(new Error(`claude process timed out after ${timeoutMs}ms`));
       });
     }, timeoutMs);
@@ -285,6 +288,7 @@ export async function runClaude(
 
     proc.on("close", (code: number | null) => {
       settle(() => {
+        if (context.log) readClaudeOutput(context.log, stdout, context.cwd);
         if (code !== 0) {
           const detail = stderr.trim();
           reject(
@@ -391,9 +395,11 @@ ${prompt}`;
     };
 
     const timeoutMs = runnerTimeoutMs("CLAUDE_REVIEW_TIMEOUT_MS");
+    if (context.log) context.log.requestedModel = context.model ?? null;
     const timer = setTimeout(() => {
       settle(() => {
         proc.kill("SIGTERM");
+        if (context.log) context.log.outcome = "timeout";
         reject(new Error(`claude process timed out after ${timeoutMs}ms`));
       });
     }, timeoutMs);
@@ -420,6 +426,7 @@ ${prompt}`;
 
     proc.on("close", (code: number | null) => {
       settle(() => {
+        if (context.log) readClaudeOutput(context.log, stdout, context.cwd);
         if (code !== 0) {
           const detail = stderr.trim();
           reject(
