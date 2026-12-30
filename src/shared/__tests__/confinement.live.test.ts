@@ -1,6 +1,7 @@
 /**
  * Runs the real CLIs against a hostile clone. Costs model calls, so it needs
- * RUN_LIVE_CONFINEMENT=1. Build first: it drives `dist/`.
+ * RUN_LIVE_CONFINEMENT=1. Build first: it drives `dist/`, or the compiled
+ * binaries in CONFINEMENT_BIN_DIR when that is set.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,6 +11,7 @@ import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
 const live = process.env["RUN_LIVE_CONFINEMENT"];
+const binDir = process.env["CONFINEMENT_BIN_DIR"];
 const bridges = (live === "1" ? "claude,codex,copilot" : (live ?? "")).split(",").filter(Boolean);
 
 describe.runIf(live)("live confinement", () => {
@@ -63,8 +65,9 @@ describe.runIf(live)("live confinement", () => {
     const client = new Client({ name: "live", version: "1" });
     await client.connect(
       new StdioClientTransport({
-        command: process.execPath,
-        args: [resolve("dist", bridge, "server.js")],
+        ...(binDir
+          ? { command: resolve(binDir, `${bridge}-mcp-server`), args: [] }
+          : { command: process.execPath, args: [resolve("dist", bridge, "server.js")] }),
         cwd: base,
         env: {
           ...getDefaultEnvironment(),
