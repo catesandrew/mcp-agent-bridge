@@ -34,6 +34,7 @@ All MCP Agent Bridge servers are configured through environment variables. No co
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `COPILOT_REVIEW_MODEL` | *(unset)* | Model override for Copilot |
+| `COPILOT_ALLOWED_CWD_ROOTS` | `CLAUDE_ALLOWED_CWD_ROOTS`, else the server's cwd | Roots the `review` tool may read through `cwd` |
 | `COPILOT_MCP_HTTP_PORT` | `8945` | HTTP proxy port |
 | `COPILOT_MCP_STREAM_ENDPOINT` | `/mcp` | Streamable HTTP endpoint path |
 

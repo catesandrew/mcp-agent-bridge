@@ -47,5 +47,12 @@ See [Environment Variables](../configuration/environment-variables#copilot) for 
 
 ```bash
 COPILOT_REVIEW_MODEL=            # Model override
+COPILOT_ALLOWED_CWD_ROOTS=       # Roots `review` may read via cwd (":"-separated)
 COPILOT_MCP_HTTP_PORT=8945       # HTTP proxy port
 ```
+
+## Reviewing a clone
+
+Pass `cwd` to `review` to let Copilot read the code. It gets `view` and `glob` only, with no write, shell, URL or MCP tools, and a new empty `COPILOT_HOME` for each call. `grep` is withheld because it follows symlinks out of the directory. `cwd` must resolve to a directory inside an allowed root.
+
+Authentication must work with an empty `COPILOT_HOME`: the system keychain, `GH_TOKEN` or `COPILOT_GITHUB_TOKEN`.

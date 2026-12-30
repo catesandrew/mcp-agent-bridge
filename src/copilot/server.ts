@@ -23,6 +23,11 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
+import {
+  SANDBOX_ARGS,
+  resolveReviewCwd,
+  withIsolatedHome,
+} from "./review-sandbox.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 /** Parsed response from a `copilot -p` invocation. */
@@ -68,14 +73,19 @@ function parseCopilotOutput(stdout: string): string {
   return lastContent;
 }
 
-async function runCopilot(prompt: string): Promise<CopilotResult> {
+async function runCopilot(
+  prompt: string,
+  sandbox?: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<CopilotResult> {
   return new Promise<CopilotResult>((resolve, reject) => {
     const args = ["-p", prompt, "--output-format", "json"];
     const model = process.env["COPILOT_REVIEW_MODEL"];
     if (model) args.push("--model", model);
+    if (sandbox) args.push(...SANDBOX_ARGS);
 
     const proc = spawn("copilot", args, {
       stdio: ["pipe", "pipe", "pipe"],
+      ...sandbox,
     });
 
     let stdout = "";
@@ -211,15 +221,30 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
           .string()
           .optional()
           .describe("Additional context about what is being reviewed"),
+        cwd: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Directory holding the code under review. Copilot gets read-only access to it.",
+          ),
       },
     },
-    async ({ content, context }) => {
+    async ({ content, context, cwd }) => {
       const reviewPrompt = `You are a code reviewer. Review the following and respond with ONLY valid JSON matching this exact schema (no markdown fencing, no extra text):
 {"verdict": "APPROVED" or "NEEDS_REVISION", "issues": [{"severity": "critical" or "major" or "minor", "description": "...", "recommendation": "..."}], "suggestions": ["..."]}
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await runCopilot(reviewPrompt);
+      let result: CopilotResult;
+      if (cwd !== undefined) {
+        const reviewCwd = await resolveReviewCwd(cwd);
+        result = await withIsolatedHome(reviewCwd, (env) =>
+          runCopilot(reviewPrompt, { cwd: reviewCwd, env }),
+        );
+      } else {
+        result = await runCopilot(reviewPrompt);
+      }
 
       try {
         const parsed: unknown = JSON.parse(result.text);
