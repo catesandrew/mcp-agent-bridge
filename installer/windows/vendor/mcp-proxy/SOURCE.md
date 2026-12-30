@@ -1,11 +1,11 @@
 # mcp-proxy@6.4.4 — vendored npm package
 
 - **Pinned version:** 6.4.4 (matches the version already used by the macOS `launch-agent-*-mcp-http` scripts / `install.ps1`)
-- **Fetched via:** `npm pack mcp-proxy@6.4.4`, tarball `mcp-proxy-6.4.4.tgz` (npm-reported shasum
-  `888a0c148d1b012485eedb4468569527322f3504`), then extracted (`tar -xzf`) and its contents
-  (the tarball's `package/` directory) copied directly into this directory.
-- No network fetch of this package happens at MSI build time or install time — it is a checked-in
-  build input.
+- **Fetched by:** `installer/windows/scripts/fetch-mcp-proxy.mjs`, which `build.ps1` runs before
+  `wix build`. It downloads the published tarball, checks its SHA-1, copies `dist/`, then runs
+  `npm ci --omit=dev` against the checked-in `package-lock.json`.
+- `dist/` and `node_modules/` are not checked in. The MSI contains them, so install time needs no
+  network.
 
 ## bin entry point — verified against the vendored `package.json`
 
@@ -63,10 +63,7 @@ mcp-proxy [options] -- <command> [args...]
 ... (full yargs help output, exit code 0)
 ```
 
-`node_modules/` is checked into this vendor directory (not gitignored — it's a build input, same
-as the rest of `installer/windows/vendor/`) so the eventual MSI payload can copy this whole
-directory tree and run `node dist/bin/mcp-proxy.mjs` with zero network dependency at either build
-or install/runtime.
+`node_modules/` is restored by the fetch script at build time (see above).
 
 ## License note
 
@@ -80,15 +77,9 @@ BSD 2-Clause License
 Copyright (c) 2024, Frank Fiegel <frank@glama.ai>
 ```
 
-## Re-vendoring instructions
+## Updating the version
 
-To update the pinned version:
-
-```
-npm pack mcp-proxy@<new-version>
-tar -xzf mcp-proxy-<new-version>.tgz
-rm -rf installer/windows/vendor/mcp-proxy/*
-cp -R package/. installer/windows/vendor/mcp-proxy/
-```
-
-Update this file's version, bin-entry confirmation, and dependency finding accordingly.
+1. `npm pack mcp-proxy@<new-version>`, then replace the files here with the tarball's `package/`
+   contents (except `dist/`).
+2. Run `npm install --omit=dev` here to refresh `package-lock.json`.
+3. Update `TARBALL_SHA1` in `scripts/fetch-mcp-proxy.mjs` and this file.

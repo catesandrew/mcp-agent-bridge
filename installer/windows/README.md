@@ -17,9 +17,10 @@ task breakdown.
   release binaries), `register-service.ps1` (the actual NSSM registration
   logic, invoked once per service via a WiX deferred CustomAction),
   `check-prereqs.ps1` (the non-blocking Node/CLI prerequisite check).
-- `vendor/` — checked-in build inputs (NSSM, a vendored `mcp-proxy@6.4.4`
-  with its own runtime dependencies installed) so the MSI never needs to
-  fetch anything over the network at build or install time.
+- `vendor/` — NSSM (checked in) and `mcp-proxy@6.4.4`. `build.ps1` runs
+  `scripts/fetch-mcp-proxy.mjs` to download mcp-proxy's `dist/` and runtime
+  `node_modules/`, so the build needs network access. Installing the MSI
+  does not.
 - `bin/`, `dist/` — build outputs (git-ignored, not checked in).
 
 ## Building locally

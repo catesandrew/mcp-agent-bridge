@@ -119,6 +119,15 @@ if (-not $Version) {
 }
 
 # ---------------------------------------------------------------------------
+# Fetch mcp-proxy's dist/ and node_modules/ (not checked in) so Product.wxs
+# can harvest them. Needs network access, node and npm.
+# ---------------------------------------------------------------------------
+& node (Join-Path $PSScriptRoot "scripts\fetch-mcp-proxy.mjs")
+if ($LASTEXITCODE -ne 0) {
+    Fail "Fetching mcp-proxy failed (fetch-mcp-proxy.mjs exited $LASTEXITCODE). Aborting before wix build."
+}
+
+# ---------------------------------------------------------------------------
 # Step 3: `wix build`. All -d path values and -out below are relative to
 # installer/windows/ (matching Product.wxs's own header comment and its
 # <File Source="$(var.XxxExe)"> elements), so Push-Location there first.
