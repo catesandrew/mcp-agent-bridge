@@ -127,7 +127,7 @@ describe("Copilot MCP Server", () => {
     });
 
     it("calls copilot -p and returns text response", async () => {
-      vi.mocked(spawn).mockReturnValue(
+      vi.mocked(spawn).mockImplementation(() =>
         createMockProcess(buildCopilotJsonl("Hello from Copilot!")),
       );
 

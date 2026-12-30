@@ -8,7 +8,7 @@
  * and from `$HOME`, and follows skill symlinks itself, outside the sandbox. Both
  * point at empty directories and the clone is granted by absolute path.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, symlink } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,6 +42,16 @@ function shellGrants(shell: string, exists: (path: string) => boolean): string {
     .join("");
 }
 
+/**
+ * `:minimal` leaves `/var/tmp` writable and executable, and neither `:tmpdir`
+ * nor `:slash_tmp` covers it. The profile needs the real path.
+ */
+function varTmpDeny(): string {
+  return existsSync("/var/tmp")
+    ? `,${JSON.stringify(realpathSync("/var/tmp"))}="deny"`
+    : "";
+}
+
 export interface ConfinedArgsOptions {
   /** Empty directory Codex starts in. */
   workDir: string;
@@ -62,7 +72,7 @@ export function confinedArgs({
   exists = existsSync,
 }: ConfinedArgsOptions): string[] {
   const clone = readDir === undefined ? "" : `,${JSON.stringify(readDir)}="read"`;
-  const filesystem = `{":minimal"="read",":workspace_roots"={"."="read"}${clone},":tmpdir"="deny",":slash_tmp"="deny"${shellGrants(shell, exists)}}`;
+  const filesystem = `{":minimal"="read",":workspace_roots"={"."="read"}${clone},":tmpdir"="deny",":slash_tmp"="deny"${varTmpDeny()}${shellGrants(shell, exists)}}`;
   const config = [
     'default_permissions="confined"',
     `permissions.confined.filesystem=${filesystem}`,

@@ -165,6 +165,11 @@ describe("codex confinement", () => {
     expect(filesystem(confinedArgs({ workDir: base, shell: "/bin/bash", exists: () => true }))).not.toContain("/opt/");
   });
 
+  it("denies /var/tmp, which :minimal otherwise leaves writable", () => {
+    const value = filesystem(confinedArgs({ workDir: base, shell: "/bin/bash" }));
+    expect(value).toContain(`${JSON.stringify(realpathSync("/var/tmp"))}="deny"`);
+  });
+
   it("never passes --sandbox, which would override the profile", () => {
     const args = confinedArgs({ workDir: base, shell: "/bin/bash", exists: () => true });
     expect(args).not.toContain("--sandbox");

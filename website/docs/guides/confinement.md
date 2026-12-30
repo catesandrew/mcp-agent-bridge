@@ -7,7 +7,7 @@
 | Bridge | How | Still readable outside `cwd` |
 | --- | --- | --- |
 | Claude | `--restricted --safe-mode`, `Read`, `Grep` and `Glob` only | nothing |
-| Codex | starts in an empty directory with an empty `HOME` and `CODEX_HOME`, permissions profile without writes or network | operating system paths such as `/etc`, and the login shell's install directories. The existence and size of other files are visible |
+| Codex | starts in an empty directory with an empty `HOME` and `CODEX_HOME`, permissions profile without writes or network | operating system paths such as `/etc`, and the login shell's install directories. The existence and size of other files are visible. It can also query launchd: `launchctl print` shows the arguments and environment variables of your services, so keep secrets out of them |
 | Copilot | throwaway `COPILOT_HOME`, `view` only | nothing |
 
 None of them loads hooks, settings, instruction files or MCP servers from the clone or from your own setup. Organization-managed Claude settings still apply.
