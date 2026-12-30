@@ -58,6 +58,10 @@ describe("confinement helpers", () => {
     await expect(safePath(clone)).resolves.toBe(base);
   });
 
+  it("filters the PATH it is given", async () => {
+    await expect(safePath(clone, [clone, base].join(delimiter))).resolves.toBe(base);
+  });
+
   it("removes the temp dir when fn throws", async () => {
     let seen = "";
     await expect(

@@ -49,9 +49,12 @@ export async function resolveReviewCwd(
  * `PATH` without entries that could resolve inside `cwd`. A relative entry such
  * as `./bin` would let the clone supply its own CLI or `git`.
  */
-export async function safePath(cwd: string): Promise<string> {
+export async function safePath(
+  cwd: string,
+  path: string = process.env["PATH"] ?? "",
+): Promise<string> {
   const entries = await Promise.all(
-    (process.env["PATH"] ?? "")
+    path
       .split(delimiter)
       .filter((entry) => isAbsolute(entry))
       .map((entry) => realpath(entry).catch(() => null)),

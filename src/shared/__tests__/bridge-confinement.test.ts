@@ -71,7 +71,7 @@ async function call(bridge: string, tool: string, cwd?: string) {
 
 const markers: Record<string, string[]> = {
   claude: ["--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence"],
-  codex: ["--ephemeral", "--ignore-user-config", "--ignore-rules", "-C"],
+  codex: ["--ephemeral", "--ignore-user-config", "--ignore-rules", "-C", "shell_snapshot"],
   copilot: ["--available-tools", "--disable-builtin-mcps", "--no-custom-instructions"],
 };
 
@@ -81,7 +81,17 @@ describe.each(["claude", "codex", "copilot"])("%s bridge", (bridge) => {
       const result = await call(bridge, tool, clone);
       expect(result.isError).toBeFalsy();
       expect(records[0]!.args).toEqual(expect.arrayContaining(markers[bridge]!));
-      expect(records[0]!.options.cwd).toBe(clone);
+      const { args, options } = records[0]!;
+      if (bridge !== "codex") {
+        expect(options.cwd).toBe(clone);
+        return;
+      }
+      // Codex loads skills from its working directory, so it never starts in the clone.
+      expect(options.cwd).not.toBe(clone);
+      expect(args[args.indexOf("-C") + 1]).toBe(options.cwd);
+      expect(args.find((a) => a.startsWith("permissions.confined.filesystem="))).toContain(`${JSON.stringify(clone)}="read"`);
+      expect(options.env!["HOME"]).not.toBe(process.env["HOME"]);
+      expect(records[0]!.stdin).toContain(clone);
     });
 
     it("is confined in an empty throwaway directory without cwd", async () => {
@@ -133,21 +143,30 @@ describe("claude confinement", () => {
   });
 });
 
+describe("copilot confinement", () => {
+  it("offers view only, because glob lists names through symlinks", async () => {
+    await call("copilot", "review", clone);
+    const { args } = records[0]!;
+    expect(args[args.indexOf("--available-tools") + 1]).toBe("view");
+    expect(args).not.toContain("glob");
+  });
+});
+
 describe("codex confinement", () => {
   const filesystem = (args: string[]) => args.find((a) => a.startsWith("permissions.confined.filesystem="))!;
 
   it("grants a Homebrew shell's directories and no writes", () => {
-    const value = filesystem(confinedArgs(clone, "/opt/homebrew/bin/bash", () => true));
+    const value = filesystem(confinedArgs({ workDir: base, shell: "/opt/homebrew/bin/bash", exists: () => true }));
     expect(value).toContain('"/opt/homebrew/bin"="read"');
     expect(value).not.toContain('"write"');
   });
 
   it("adds no grant for a system shell", () => {
-    expect(filesystem(confinedArgs(clone, "/bin/bash", () => true))).not.toContain("/opt/");
+    expect(filesystem(confinedArgs({ workDir: base, shell: "/bin/bash", exists: () => true }))).not.toContain("/opt/");
   });
 
   it("never passes --sandbox, which would override the profile", () => {
-    const args = confinedArgs(clone, "/bin/bash", () => true);
+    const args = confinedArgs({ workDir: base, shell: "/bin/bash", exists: () => true });
     expect(args).not.toContain("--sandbox");
     expect(args).toContain("permissions.confined.network.enabled=false");
   });

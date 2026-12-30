@@ -4,17 +4,16 @@
 import { safePath, withTempDir } from "../shared/confinement.js";
 
 /**
- * Flags that leave the model with `view` and `glob` only. Nothing is granted:
- * in `-p` mode any request that would prompt (a path outside the working
- * directory, for instance) is denied.
+ * Flags that leave the model with `view` only. Nothing is granted: in `-p` mode
+ * any request that would prompt (a path outside the working directory, for
+ * instance) is denied.
  *
- * `grep` is deliberately absent. It searches through symlinks, so a symlink
- * committed to a clone would expose files outside it.
+ * `grep` and `glob` are deliberately absent. Both follow symlinks, so one
+ * committed to a clone would expose outside contents or file names.
  */
 export const SANDBOX_ARGS: readonly string[] = [
   "--available-tools",
   "view",
-  "glob",
   "--disable-builtin-mcps",
   "--no-custom-instructions",
   "--no-ask-user",

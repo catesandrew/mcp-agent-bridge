@@ -26,12 +26,8 @@ import { buildOpenPrGhPrompt } from "../shared/pr-gh-open-skill.js";
 import { buildReviewPrGhPrompt } from "../shared/pr-gh-review-skill.js";
 import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
-import { confinedArgs, withCodexHome } from "./confinement.js";
-import {
-  resolveReviewCwd,
-  runnerTimeoutMs,
-  withTempDir,
-} from "../shared/confinement.js";
+import { confinedArgs, withCodexSession } from "./confinement.js";
+import { resolveReviewCwd, runnerTimeoutMs } from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 /** Parsed output from a `codex exec` invocation. */
@@ -76,18 +72,16 @@ async function loadAgentInstructions(): Promise<string | null> {
 
 async function runCodex(
   prompt: string,
-  confined?: { cwd: string; env: NodeJS.ProcessEnv },
+  confined?: { cwd: string; env: NodeJS.ProcessEnv; args: string[] },
 ): Promise<CodexResult> {
   return new Promise<CodexResult>((resolve, reject) => {
-    const args = confined
-      ? confinedArgs(confined.cwd)
-      : ["exec", "--skip-git-repo-check"];
+    const args = confined ? [...confined.args] : ["exec", "--skip-git-repo-check"];
     const model = process.env["CODEX_REVIEW_MODEL"];
     if (model) args.push("--model", model);
 
     const proc = spawn("codex", args, {
       stdio: ["pipe", "pipe", "pipe"],
-      ...confined,
+      ...(confined && { cwd: confined.cwd, env: confined.env }),
     });
 
     proc.stdin.write(prompt);
@@ -137,15 +131,20 @@ async function runCodex(
 }
 
 /**
- * Run a prompt confined to `cwd`, or to an empty throwaway directory when the
- * caller gives none.
+ * Run a confined prompt that may read `cwd`, or nothing when the caller gives
+ * none.
  */
 async function runConfined(prompt: string, cwd: string | undefined): Promise<CodexResult> {
-  const run = (dir: string) =>
-    withCodexHome(dir, (env) => runCodex(prompt, { cwd: dir, env }));
-  if (cwd === undefined) return withTempDir("codex-review-", run);
-  return run(
-    await resolveReviewCwd(cwd, ["CODEX_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]),
+  const readDir =
+    cwd === undefined
+      ? undefined
+      : await resolveReviewCwd(cwd, ["CODEX_ALLOWED_CWD_ROOTS", "CLAUDE_ALLOWED_CWD_ROOTS"]);
+  const located =
+    readDir === undefined
+      ? prompt
+      : `The code is in ${readDir}. Your working directory is empty, so use absolute paths under that directory.\n\n${prompt}`;
+  return withCodexSession(readDir, ({ workDir, env }) =>
+    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }),
   );
 }
 

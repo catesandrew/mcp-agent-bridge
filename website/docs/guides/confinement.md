@@ -7,10 +7,12 @@
 | Bridge | How | Still readable outside `cwd` |
 | --- | --- | --- |
 | Claude | `--restricted --safe-mode`, `Read`, `Grep` and `Glob` only | nothing |
-| Codex | throwaway `CODEX_HOME`, permissions profile without writes or network | operating system paths such as `/etc`, and the login shell's install directories |
-| Copilot | throwaway `COPILOT_HOME`, `view` and `glob` only | nothing |
+| Codex | starts in an empty directory with an empty `HOME` and `CODEX_HOME`, permissions profile without writes or network | operating system paths such as `/etc`, and the login shell's install directories. The existence and size of other files are visible |
+| Copilot | throwaway `COPILOT_HOME`, `view` only | nothing |
 
 None of them loads hooks, settings, instruction files or MCP servers from the clone or from your own setup. Organization-managed Claude settings still apply.
+
+A Codex call that times out can leave a command the model started still running, inside the sandbox.
 
 ## Not confined
 

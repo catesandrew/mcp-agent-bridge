@@ -197,9 +197,8 @@ async function withSpawnContext<T>(
           !name.startsWith("CLAUDE_CODE_") || /^CLAUDE_CODE_(OAUTH|USE_|SKIP_)/.test(name),
       ),
     );
-    const PATH = await safePath(cwd);
-    const localBin = process.env["HOME"] ? `${process.env["HOME"]}/.local/bin:` : "";
-    return run({ ...merged, cwd }, { ...env, PATH: localBin + PATH });
+    const PATH = await safePath(cwd, env["PATH"]);
+    return run({ ...merged, cwd }, { ...env, PATH });
   };
   return requested.cwd === undefined
     ? withTempDir("claude-review-", inDir)

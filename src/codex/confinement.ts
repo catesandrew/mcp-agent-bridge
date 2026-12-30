@@ -2,11 +2,14 @@
  * Confinement for `codex exec` when it reads untrusted content.
  *
  * Codex reads files through a shell, so the limits come from a permissions
- * profile: the working directory is readable, nothing is writable and there is
- * no network.
+ * profile: the clone is readable, nothing is writable and there is no network.
+ *
+ * Codex never starts in the clone. It loads skills from its working directory
+ * and from `$HOME`, and follows skill symlinks itself, outside the sandbox. Both
+ * point at empty directories and the clone is granted by absolute path.
  */
 import { existsSync } from "node:fs";
-import { symlink } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { safePath, withTempDir } from "../shared/confinement.js";
@@ -21,6 +24,8 @@ const DISABLED_FEATURES = [
   "image_generation",
   "in_app_browser",
   "goals",
+  // Without this, Codex runs the shell's startup files outside the sandbox.
+  "shell_snapshot",
 ];
 
 /**
@@ -37,16 +42,27 @@ function shellGrants(shell: string, exists: (path: string) => boolean): string {
     .join("");
 }
 
+export interface ConfinedArgsOptions {
+  /** Empty directory Codex starts in. */
+  workDir: string;
+  /** Directory the model may read, if any. */
+  readDir?: string;
+  shell?: string;
+  exists?: (path: string) => boolean;
+}
+
 /**
  * Arguments for a confined `codex exec`. `--sandbox` must never be added: it
  * overrides the permissions profile.
  */
-export function confinedArgs(
-  cwd: string,
-  shell: string = userInfo().shell ?? "/bin/sh",
-  exists: (path: string) => boolean = existsSync,
-): string[] {
-  const filesystem = `{":minimal"="read",":workspace_roots"={"."="read"},":tmpdir"="deny",":slash_tmp"="deny"${shellGrants(shell, exists)}}`;
+export function confinedArgs({
+  workDir,
+  readDir,
+  shell = userInfo().shell ?? "/bin/sh",
+  exists = existsSync,
+}: ConfinedArgsOptions): string[] {
+  const clone = readDir === undefined ? "" : `,${JSON.stringify(readDir)}="read"`;
+  const filesystem = `{":minimal"="read",":workspace_roots"={"."="read"}${clone},":tmpdir"="deny",":slash_tmp"="deny"${shellGrants(shell, exists)}}`;
   const config = [
     'default_permissions="confined"',
     `permissions.confined.filesystem=${filesystem}`,
@@ -64,29 +80,40 @@ export function confinedArgs(
     "--ignore-user-config",
     "--ignore-rules",
     "-C",
-    cwd,
+    workDir,
     ...config.flatMap((value) => ["-c", value]),
     ...DISABLED_FEATURES.flatMap((name) => ["--disable", name]),
   ];
 }
 
+export interface CodexSession {
+  /** Empty directory to start Codex in. */
+  workDir: string;
+  env: NodeJS.ProcessEnv;
+}
+
 /**
- * Run `fn` with an environment whose `CODEX_HOME` holds nothing but a link to
- * the user's `auth.json`, so their config, instructions, hooks and skills do
- * not load. The directory is removed afterwards.
+ * Run `fn` with a new empty working directory, `HOME` and `CODEX_HOME`. The
+ * last holds only a link to the user's `auth.json`, so their config,
+ * instructions, hooks and skills do not load. All are removed afterwards.
  */
-export async function withCodexHome<T>(
-  cwd: string,
-  fn: (env: NodeJS.ProcessEnv) => Promise<T>,
+export async function withCodexSession<T>(
+  readDir: string | undefined,
+  fn: (session: CodexSession) => Promise<T>,
 ): Promise<T> {
   const realHome = process.env["CODEX_HOME"] ?? join(homedir(), ".codex");
-  return withTempDir("codex-home-", async (home) => {
-    await symlink(join(realHome, "auth.json"), join(home, "auth.json"));
+  return withTempDir("codex-review-", async (base) => {
+    const workDir = join(base, "work");
+    const home = join(base, "home");
+    const codexHome = join(base, "codex-home");
+    await Promise.all([workDir, home, codexHome].map((dir) => mkdir(dir)));
+    await symlink(join(realHome, "auth.json"), join(codexHome, "auth.json"));
     const env = Object.fromEntries(
       Object.entries(process.env).filter(
         ([name]) => !name.startsWith("CODEX_") || name === "CODEX_API_KEY",
       ),
     );
-    return fn({ ...env, PATH: await safePath(cwd), CODEX_HOME: home });
+    const PATH = await safePath(readDir ?? workDir);
+    return fn({ workDir, env: { ...env, PATH, HOME: home, CODEX_HOME: codexHome } });
   });
 }
