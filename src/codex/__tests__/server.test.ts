@@ -84,7 +84,8 @@ describe("Codex MCP Server", () => {
     expect(toolNames).toContain("review_pr_gh");
     expect(toolNames).toContain("open_pr_ado");
     expect(toolNames).toContain("review_pr_ado");
-    expect(tools).toHaveLength(26);
+    expect(toolNames).toContain("ask");
+    expect(tools).toHaveLength(27);
   });
 
   describe("codex tool", () => {

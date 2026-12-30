@@ -19,6 +19,7 @@ const sidebars: SidebarsConfig = {
         "guides/claude-server",
         "guides/codex-server",
         "guides/copilot-server",
+        "guides/confinement",
         "guides/cross-agent-review",
         "guides/resume-tools",
       ],

@@ -15,5 +15,6 @@ exec npx -y mcp-proxy@6.4.4 \
   --port "${codex_mcp_port}" \
   --server stream \
   --streamEndpoint "${codex_mcp_stream_endpoint}" \
+  --requestTimeout "${CODEX_MCP_REQUEST_TIMEOUT_MS:-900000}" \
   -- \
   codex-mcp-server

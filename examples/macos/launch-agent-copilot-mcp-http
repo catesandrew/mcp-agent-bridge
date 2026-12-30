@@ -15,5 +15,6 @@ exec npx -y mcp-proxy@6.4.4 \
   --port "${copilot_mcp_port}" \
   --server stream \
   --streamEndpoint "${copilot_mcp_stream_endpoint}" \
+  --requestTimeout "${COPILOT_MCP_REQUEST_TIMEOUT_MS:-900000}" \
   -- \
   copilot-mcp-server

@@ -8,13 +8,30 @@ import type {
 } from "../shared/types.js";
 import { CHAT_JSON_SCHEMA, REVIEW_JSON_SCHEMA, QUICK_ANALYSIS_JSON_SCHEMA } from "../shared/types.js";
 import type { QuickAnalysisResult } from "../shared/types.js";
+import { runnerTimeoutMs, safePath, withTempDir } from "../shared/confinement.js";
 
 const DEFAULT_ALLOWED_TOOLS = ["Read", "Grep", "Glob", "LS"];
 
-const PROCESS_TIMEOUT_MS = parseInt(
-  process.env["CLAUDE_REVIEW_TIMEOUT_MS"] ?? "300000",
-  10,
-);
+/**
+ * Read-only tools inside the working directory, and no user, project or local
+ * settings, instructions, hooks, plugins or MCP servers. `--bare` is not used:
+ * it stops reading the keychain login.
+ */
+const CONFINED_ARGS: readonly string[] = [
+  "--restricted",
+  "--safe-mode",
+  "--setting-sources",
+  "",
+  "--strict-mcp-config",
+  "--tools",
+  "Read,Grep,Glob",
+  "--permission-mode",
+  "dontAsk",
+  "--permission-prompts",
+  "none",
+  "--disable-slash-commands",
+  "--no-session-persistence",
+];
 
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -130,9 +147,11 @@ function buildSpawnEnv(): NodeJS.ProcessEnv {
 function buildArgs(options: ClaudeRunnerOptions): string[] {
   const args: string[] = ["-p", "--output-format", "json", "--verbose"];
 
-  const permissionMode =
-    process.env["CLAUDE_REVIEW_PERMISSION_MODE"] ?? "dontAsk";
-  args.push("--permission-mode", permissionMode);
+  if (!options.confined) {
+    const permissionMode =
+      process.env["CLAUDE_REVIEW_PERMISSION_MODE"] ?? "dontAsk";
+    args.push("--permission-mode", permissionMode);
+  }
 
   if (options.model) {
     args.push("--model", options.model);
@@ -140,6 +159,11 @@ function buildArgs(options: ClaudeRunnerOptions): string[] {
 
   if (options.maxTurns !== undefined) {
     args.push("--max-turns", String(options.maxTurns));
+  }
+
+  if (options.confined) {
+    args.push(...CONFINED_ARGS);
+    return args;
   }
 
   if (options.sessionId) {
@@ -156,10 +180,37 @@ function buildArgs(options: ClaudeRunnerOptions): string[] {
 }
 
 /**
+ * Give `run` the options and environment for one child. A confined call runs in
+ * the caller's `cwd`, or an empty throwaway directory without one; the
+ * `CLAUDE_REVIEW_CWD` default never applies to it.
+ */
+async function withSpawnContext<T>(
+  requested: ClaudeRunnerOptions,
+  merged: ClaudeRunnerOptions,
+  run: (options: ClaudeRunnerOptions, env: NodeJS.ProcessEnv) => Promise<T>,
+): Promise<T> {
+  if (!merged.confined) return run(merged, buildSpawnEnv());
+  const inDir = async (cwd: string): Promise<T> => {
+    const env = Object.fromEntries(
+      Object.entries(buildSpawnEnv()).filter(
+        ([name]) =>
+          !name.startsWith("CLAUDE_CODE_") || /^CLAUDE_CODE_(OAUTH|USE_|SKIP_)/.test(name),
+      ),
+    );
+    const PATH = await safePath(cwd);
+    const localBin = process.env["HOME"] ? `${process.env["HOME"]}/.local/bin:` : "";
+    return run({ ...merged, cwd }, { ...env, PATH: localBin + PATH });
+  };
+  return requested.cwd === undefined
+    ? withTempDir("claude-review-", inDir)
+    : inDir(requested.cwd);
+}
+
+/**
  * Spawn `claude -p` with the given prompt and return the parsed JSON output.
  *
  * Options are merged over environment-based defaults (`CLAUDE_REVIEW_*`).
- * The process is killed after {@link PROCESS_TIMEOUT_MS} or if stdout exceeds
+ * The process is killed after the timeout or if stdout exceeds
  * {@link MAX_OUTPUT_BYTES}.
  *
  * @param prompt - The prompt string passed as the final positional argument.
@@ -182,11 +233,11 @@ export async function runClaude(
   const merged: ClaudeRunnerOptions = { ...envConfig, ...options };
   const args = buildArgs(merged);
 
-  return new Promise<ClaudeJsonOutput>((resolve, reject) => {
+  return withSpawnContext(options, merged, (context, env) => new Promise<ClaudeJsonOutput>((resolve, reject) => {
     const proc = spawn("claude", args, {
       stdio: ["pipe", "pipe", "pipe"],
-      cwd: merged.cwd,
-      env: buildSpawnEnv(),
+      cwd: context.cwd,
+      env,
     });
 
     // Write prompt via stdin — claude -p reads from stdin when no positional arg
@@ -205,12 +256,13 @@ export async function runClaude(
       fn();
     };
 
+    const timeoutMs = runnerTimeoutMs("CLAUDE_REVIEW_TIMEOUT_MS");
     const timer = setTimeout(() => {
       settle(() => {
         proc.kill("SIGTERM");
-        reject(new Error(`claude process timed out after ${PROCESS_TIMEOUT_MS}ms`));
+        reject(new Error(`claude process timed out after ${timeoutMs}ms`));
       });
-    }, PROCESS_TIMEOUT_MS);
+    }, timeoutMs);
 
     proc.on("error", (err: Error) => {
       settle(() => reject(new Error(`Failed to spawn claude: ${err.message}`)));
@@ -256,7 +308,7 @@ export async function runClaude(
         }
       });
     });
-  });
+  }));
 }
 
 function isReviewResult(value: unknown): value is ReviewResult {
@@ -317,11 +369,11 @@ ${prompt}`;
   const args = buildArgs(merged);
   args.push("--json-schema", schemaStr);
 
-  return new Promise<T>((resolve, reject) => {
+  return withSpawnContext(options, merged, (context, env) => new Promise<T>((resolve, reject) => {
     const proc = spawn("claude", args, {
       stdio: ["pipe", "pipe", "pipe"],
-      cwd: merged.cwd,
-      env: buildSpawnEnv(),
+      cwd: context.cwd,
+      env,
     });
 
     proc.stdin.write(reviewPrompt);
@@ -339,12 +391,13 @@ ${prompt}`;
       fn();
     };
 
+    const timeoutMs = runnerTimeoutMs("CLAUDE_REVIEW_TIMEOUT_MS");
     const timer = setTimeout(() => {
       settle(() => {
         proc.kill("SIGTERM");
-        reject(new Error(`claude process timed out after ${PROCESS_TIMEOUT_MS}ms`));
+        reject(new Error(`claude process timed out after ${timeoutMs}ms`));
       });
-    }, PROCESS_TIMEOUT_MS);
+    }, timeoutMs);
 
     proc.on("error", (err: Error) => {
       settle(() => reject(new Error(`Failed to spawn claude: ${err.message}`)));
@@ -405,7 +458,7 @@ ${prompt}`;
         }
       });
     });
-  });
+  }));
 }
 
 /**

@@ -61,8 +61,10 @@ Each bridge runs as a singleton background service behind an HTTP proxy. Multipl
 | Server | Port | Core Tools | Resume Tools |
 |--------|------|------------|--------------|
 | Claude | 8940 | `review`, `ask`, `code_review` | 18 career tools |
-| Codex | 8941 | `codex`, `code_review`, `codex_reply` | 18 career tools |
-| Copilot | 8945 | `ask`, `code_review` | 18 career tools |
+| Codex | 8941 | `ask`, `codex`, `code_review`, `codex_reply` | 18 career tools |
+| Copilot | 8945 | `review`, `ask`, `code_review` | 18 career tools |
+
+Only `review` and `ask` are confined to a directory. The other tools are not: do not send them untrusted content. See [Confinement](website/docs/guides/confinement.md).
 
 ## Resume & Career Tools
 

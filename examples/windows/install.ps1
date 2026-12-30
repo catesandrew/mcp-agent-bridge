@@ -197,7 +197,7 @@ Then re-run: .\install.ps1 -HttpService
 
         # NSSM runs: npx mcp-proxy --host 127.0.0.1 --port <port> --server stream --streamEndpoint /mcp -- <exe>
         $npxPath = (Get-Command npx).Source
-        & nssm install $svcName $npxPath "mcp-proxy@6.4.4 --host 127.0.0.1 --port $port --server stream --streamEndpoint /mcp -- `"$exePath`""
+        & nssm install $svcName $npxPath "mcp-proxy@6.4.4 --host 127.0.0.1 --port $port --server stream --streamEndpoint /mcp --requestTimeout 900000 -- `"$exePath`""
         & nssm set $svcName DisplayName "MCP Bridge HTTP - $($srv.Name)"
         & nssm set $svcName Description "MCP Agent Bridge HTTP proxy for $($srv.Name) on port $port"
         & nssm set $svcName Start SERVICE_AUTO_START

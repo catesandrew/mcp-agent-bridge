@@ -182,11 +182,4 @@ describe("Copilot review with cwd", () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it("leaves calls without cwd unchanged", async () => {
-    await review();
-    const { args, options } = spawned();
-    expect(args).not.toContain("--available-tools");
-    expect(options.cwd).toBeUndefined();
-    expect(options.env).toBeUndefined();
-  });
 });

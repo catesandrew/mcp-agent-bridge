@@ -15,5 +15,6 @@ exec npx -y mcp-proxy@6.4.4 \
   --port "${claude_mcp_port}" \
   --server stream \
   --streamEndpoint "${claude_mcp_stream_endpoint}" \
+  --requestTimeout "${CLAUDE_MCP_REQUEST_TIMEOUT_MS:-900000}" \
   -- \
   claude-mcp-server
