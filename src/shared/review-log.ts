@@ -130,7 +130,10 @@ export function readClaudeOutput(log: ReviewLog, stdout: string, cwd?: string): 
   const models: unknown[] = [];
   for (const event of events) {
     const message = object(event["message"]);
-    if (event["type"] === "assistant") models.push(message["model"]);
+    // "<synthetic>" marks a reply Claude Code wrote itself, such as an error.
+    if (event["type"] === "assistant" && message["model"] !== "<synthetic>") {
+      models.push(message["model"]);
+    }
     for (const block of list(message["content"]).map(object)) {
       if (block["type"] === "tool_use" && block["name"] === "Read") {
         const path = object(block["input"])["file_path"];

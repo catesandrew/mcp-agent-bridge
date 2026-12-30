@@ -25,6 +25,7 @@ import { buildOpenPrAdoPrompt } from "../shared/pr-ado-open-skill.js";
 import { buildReviewPrAdoPrompt } from "../shared/pr-ado-review-skill.js";
 import { resolveReviewCwd } from "../shared/confinement.js";
 import { withReviewLog } from "../shared/review-log.js";
+import { namingModel, reviewModel } from "../shared/review-model.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ReviewResult, FailureAnalysisResult } from "../shared/types.js";
 import { PORTS, FAILURE_ANALYSIS_JSON_SCHEMA } from "../shared/types.js";
@@ -85,13 +86,20 @@ export function createClaudeServer(): McpServer {
           .min(1)
           .optional()
           .describe("Directory holding the code under review. Claude can only read it."),
+        model: reviewModel,
       },
     },
-    async ({ content, context, cwd }) => {
+    async ({ content, context, cwd, model }) => {
       const prompt = context ? `Context: ${context}\n\n${content}` : content;
 
-      const review: ReviewResult = await withReviewLog("claude", "review", async (log) =>
-        runClaudeReview(prompt, { ...(await confinedOptions(cwd)), log }),
+      const review: ReviewResult = await namingModel(model, () =>
+        withReviewLog("claude", "review", async (log) =>
+          runClaudeReview(prompt, {
+            ...(await confinedOptions(cwd)),
+            ...(model !== undefined && { model }),
+            log,
+          }),
+        ),
       );
 
       return {

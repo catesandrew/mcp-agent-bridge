@@ -32,6 +32,7 @@ import {
   withReviewLog,
   type ReviewLog,
 } from "../shared/review-log.js";
+import { namingModel, reviewModel } from "../shared/review-model.js";
 import { confinedArgs, withCodexSession } from "./confinement.js";
 import { resolveReviewCwd, runnerTimeoutMs } from "../shared/confinement.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -93,10 +94,11 @@ async function runCodex(
   confined?: { cwd: string; env: NodeJS.ProcessEnv; args: string[] },
   log?: ReviewLog,
   readDir?: string,
+  override?: string,
 ): Promise<CodexResult> {
   return new Promise<CodexResult>((resolve, reject) => {
     const args = confined ? [...confined.args] : ["exec", "--skip-git-repo-check"];
-    const model = process.env["CODEX_REVIEW_MODEL"];
+    const model = override ?? process.env["CODEX_REVIEW_MODEL"];
     if (model) args.push("--model", model);
     if (confined) args.push("--json");
     if (log) log.requestedModel = model ?? null;
@@ -172,6 +174,7 @@ async function runConfined(
   prompt: string,
   cwd: string | undefined,
   log: ReviewLog,
+  model?: string,
 ): Promise<CodexResult> {
   const readDir =
     cwd === undefined
@@ -182,7 +185,7 @@ async function runConfined(
       ? prompt
       : `The code is in ${readDir}. Your working directory is empty, so use absolute paths under that directory.\n\n${prompt}`;
   return withCodexSession(readDir, ({ workDir, env }) =>
-    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }, log, readDir),
+    runCodex(located, { cwd: workDir, env, args: confinedArgs({ workDir, readDir }) }, log, readDir, model),
   );
 }
 
@@ -299,16 +302,17 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
           .min(1)
           .optional()
           .describe("Directory holding the code under review. Codex can only read it."),
+        model: reviewModel,
       },
     },
-    async ({ content, context, cwd }) => {
+    async ({ content, context, cwd, model }) => {
       const reviewPrompt = `Review the following and respond with ONLY valid JSON matching this exact schema (no markdown fencing, no extra text):
 {"verdict": "APPROVED" or "NEEDS_REVISION", "issues": [{"severity": "critical" or "major" or "minor", "description": "...", "recommendation": "..."}], "suggestions": ["..."]}
 
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
-      const result = await withReviewLog("codex", "review", (log) =>
-        runConfined(reviewPrompt, cwd, log),
+      const result = await namingModel(model, () =>
+        withReviewLog("codex", "review", (log) => runConfined(reviewPrompt, cwd, log, model)),
       );
 
       try {

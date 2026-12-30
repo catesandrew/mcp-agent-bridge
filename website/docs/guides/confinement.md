@@ -14,6 +14,10 @@ None of them loads hooks, settings, instruction files or MCP servers from the cl
 
 A Codex call that times out can leave a command the model started still running, inside the sandbox.
 
+## Choosing a model
+
+`review` takes an optional `model` that overrides `CLAUDE_REVIEW_MODEL`, `CODEX_REVIEW_MODEL` or `COPILOT_REVIEW_MODEL` for that call. It must match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`. If the call fails, the error names the model.
+
 ## Review log
 
 Each `review` and `ask` call writes one `review-log {json}` line to stderr. It holds no file contents, prompts, responses, commands, error messages or tokens.
