@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
@@ -142,6 +142,44 @@ describe("Copilot review with cwd", () => {
     vi.stubEnv("CLAUDE_ALLOWED_CWD_ROOTS", root);
     await review(clone);
     expect(spawned().options.cwd).toBe(clone);
+  });
+
+  it("drops relative and clone-local PATH entries", async () => {
+    const inside = join(clone, "bin");
+    const safe = join(base, "safe-bin");
+    mkdirSync(inside);
+    mkdirSync(safe);
+    const link = join(base, "link-into-clone");
+    symlinkSync(inside, link);
+    vi.stubEnv("PATH", ["./bin", "node_modules/.bin", "", ".", clone, inside, link, safe].join(delimiter));
+
+    await review(clone);
+    expect(spawned().options.env!["PATH"]).toBe(safe);
+  });
+
+  it("drops GITHUB_COPILOT_* overrides", async () => {
+    vi.stubEnv("GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS", "true");
+    vi.stubEnv("GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP", "true");
+
+    await review(clone);
+    const names = Object.keys(spawned().options.env!);
+    expect(names.filter((n) => n.startsWith("GITHUB_COPILOT_"))).toEqual([]);
+  });
+
+  it("rejects an empty cwd instead of running unsandboxed", async () => {
+    const result = await client.callTool({
+      name: "review",
+      arguments: { content: "review this", cwd: "" },
+    });
+    expect(result.isError).toBe(true);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("never treats the filesystem root as an allowed root", async () => {
+    vi.stubEnv("COPILOT_ALLOWED_CWD_ROOTS", "/");
+    const result = await review("/");
+    expect(result.isError).toBe(true);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("leaves calls without cwd unchanged", async () => {

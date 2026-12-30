@@ -3,7 +3,7 @@
  */
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, sep } from "node:path";
+import { delimiter, isAbsolute, join, parse, sep } from "node:path";
 
 /**
  * Flags that leave the model with `view` and `glob` only. Nothing is granted:
@@ -24,7 +24,7 @@ export const SANDBOX_ARGS: readonly string[] = [
   "--no-auto-update",
 ];
 
-/** `COPILOT_*` variables that carry authentication or location, not permission. */
+/** `COPILOT_*` and `GITHUB_COPILOT_*` variables that carry authentication or location, not permission. */
 const KEPT_COPILOT_ENV = new Set(["COPILOT_GITHUB_TOKEN", "COPILOT_CACHE_HOME"]);
 
 /**
@@ -47,12 +47,31 @@ export async function resolveReviewCwd(cwd: string): Promise<string> {
   const resolved = await realpath(cwd);
   for (const root of roots) {
     const realRoot = await realpath(root).catch(() => null);
-    if (realRoot === null) continue;
+    if (realRoot === null || realRoot === parse(realRoot).root) continue;
     if (resolved === realRoot || resolved.startsWith(realRoot + sep)) {
       return resolved;
     }
   }
   throw new Error(`cwd "${cwd}" is outside allowed directories`);
+}
+
+/**
+ * `PATH` without entries that could resolve inside the clone. A relative entry
+ * such as `./bin` would let the clone supply its own `copilot` or `git`.
+ */
+async function safePath(cwd: string): Promise<string> {
+  const entries = await Promise.all(
+    (process.env["PATH"] ?? "")
+      .split(delimiter)
+      .filter((entry) => isAbsolute(entry))
+      .map((entry) => realpath(entry).catch(() => null)),
+  );
+  return entries
+    .filter(
+      (entry): entry is string =>
+        entry !== null && entry !== cwd && !entry.startsWith(cwd + sep),
+    )
+    .join(delimiter);
 }
 
 /**
@@ -62,16 +81,19 @@ export async function resolveReviewCwd(cwd: string): Promise<string> {
  * servers. The directory is removed afterwards.
  */
 export async function withIsolatedHome<T>(
+  cwd: string,
   fn: (env: NodeJS.ProcessEnv) => Promise<T>,
 ): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "copilot-review-home-"));
   try {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(
-        ([name]) => !name.startsWith("COPILOT_") || KEPT_COPILOT_ENV.has(name),
+        ([name]) =>
+          !/^(GITHUB_)?COPILOT_/i.test(name) || KEPT_COPILOT_ENV.has(name),
       ),
     );
-    return await fn({ ...env, COPILOT_HOME: home });
+    const PATH = await safePath(cwd);
+    return await fn({ ...env, PATH, COPILOT_HOME: home });
   } finally {
     await rm(home, { recursive: true, force: true });
   }

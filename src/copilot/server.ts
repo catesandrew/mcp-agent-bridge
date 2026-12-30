@@ -223,6 +223,7 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
           .describe("Additional context about what is being reviewed"),
         cwd: z
           .string()
+          .min(1)
           .optional()
           .describe(
             "Directory holding the code under review. Copilot gets read-only access to it.",
@@ -236,9 +237,9 @@ ${context ? `Context: ${context}\n\n` : ""}${diff}`;
 ${context ? `Context: ${context}\n\n` : ""}${content}`;
 
       let result: CopilotResult;
-      if (cwd) {
+      if (cwd !== undefined) {
         const reviewCwd = await resolveReviewCwd(cwd);
-        result = await withIsolatedHome((env) =>
+        result = await withIsolatedHome(reviewCwd, (env) =>
           runCopilot(reviewPrompt, { cwd: reviewCwd, env }),
         );
       } else {
